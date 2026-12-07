@@ -131,7 +131,7 @@ class TestSavingRefreshesThePage(unittest.TestCase):
 
     def run_flow(self, scan_ok):
         js = (PREAMBLE + '\n'
-              + page_functions('savePublisherHome', 'scanFolders') + r'''
+              + page_functions('savePublisherHome', 'postPublisherHome', 'scanFolders') + r'''
 const toasts = [], logs = []; let renders = 0;
 const data = [{ id: 0, leftFile: %(f)s, series: 'The Cloven', folder: '/The Cloven/', action: 'CONSOLIDATE' }];
 const els = {};
@@ -172,6 +172,47 @@ const fetch = async (url) => {
         self.assertIn('rescan failed', last.lower())
         self.assertIn('Scan Folders', last)
         self.assertNotIn('Rescanned.', last)
+
+
+@unittest.skipUnless(HAVE_NODE, 'node not installed')
+class TestTypedFolderField(unittest.TestCase):
+    """The typed folder: Save stays off unless the server says the folder exists."""
+
+    def check(self, typed, answer):
+        js = (PREAMBLE + '\n' + page_functions('checkTypedFolder') + r'''
+const els = {
+  'typed-folder-input': { value: %(typed)s },
+  'typed-folder-result': { textContent: '' },
+  'typed-folder-save': { disabled: true },
+};
+const document = { getElementById: id => els[id] };
+const data = [{ id: 7, series: 'Mind MGMT' }];
+const currentFolders = () => ({ srcDir: '/src', destDir: '/dest' });
+let typedResolved = null;
+const fetch = async () => ({ ok: true, json: async () => (%(answer)s) });
+(async () => {
+  await checkTypedFolder(7);
+  console.log(JSON.stringify({ text: els['typed-folder-result'].textContent,
+    saveDisabled: els['typed-folder-save'].disabled, resolved: typedResolved }));
+})();
+''' % {'typed': json.dumps(typed), 'answer': json.dumps(answer)})
+        return node(js)
+
+    def test_an_existing_folder_enables_save(self):
+        got = self.check('Matt Kindt/Mind MGMT', {'folder': 'Matt Kindt/Mind MGMT', 'error': None})
+        self.assertEqual(got['text'], 'Mind MGMT will be filed in: Matt Kindt/Mind MGMT')
+        self.assertFalse(got['saveDisabled'])
+        self.assertEqual(got['resolved'], 'Matt Kindt/Mind MGMT')
+
+    def test_a_missing_folder_keeps_save_off(self):
+        got = self.check('Matt Kindt/No Such', {'folder': None, 'error': "no folder 'Matt Kindt/No Such' under the library"})
+        self.assertIn('no folder', got['text'])
+        self.assertTrue(got['saveDisabled'])
+        self.assertIsNone(got['resolved'])
+
+    def test_an_empty_field_says_nothing(self):
+        got = self.check('   ', {'folder': None, 'error': 'x'})
+        self.assertEqual(got['text'], '')
 
 
 class TestSavesDoNotGrowBlankLines(unittest.TestCase):

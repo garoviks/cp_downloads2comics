@@ -2011,8 +2011,9 @@ function openDetails(id) {
     `<div class="detail-label">${l}</div><div class="detail-value">${v}</div>`
   ).join('');
   const actions = document.getElementById('details-actions');
-  actions.innerHTML = '';
+  actions.innerHTML = typedFolderHtml(row) + '<div id="publisher-home-slot"></div>';
   actions.dataset.row = String(row.id);
+  typedResolved = null;
   fillPublisherHomeButton(row);
   openModal('modal-details');
 }
@@ -2051,19 +2052,87 @@ async function fillPublisherHomeButton(row) {
     if (res.ok) folder = (await res.json()).folder || null;
   } catch (e) { /* no answer, no button */ }
   const box = document.getElementById('details-actions');
-  if (box.dataset.row === String(row.id)) box.innerHTML = publisherHomeButtonHtml(row, folder);
+  const slot = document.getElementById('publisher-home-slot');
+  if (slot && box.dataset.row === String(row.id)) slot.innerHTML = publisherHomeButtonHtml(row, folder);
+}
+
+// ─── Typed folder: name the library folder yourself ──────────────────────────
+// Works for any series (no publisher keyword needed, e.g. Mind MGMT). The page asks
+// the server what the typed folder would be (read-only) and enables Save only when
+// that folder exists under the library.
+let typedCheckTimer = null;
+let typedResolved = null;
+
+function typedFolderHtml(row) {
+  return `<div class="typed-folder">
+    <label for="typed-folder-input">Or type a folder under the library, e.g. <code>Matt Kindt/Mind MGMT</code></label>
+    <input id="typed-folder-input" type="text" autocomplete="off" spellcheck="false"
+      style="width:100%" oninput="typedFolderChanged(${row.id})">
+    <div id="typed-folder-result" aria-live="polite"></div>
+    <button id="typed-folder-save" class="btn btn-sm btn-outline" disabled
+      onclick="saveTypedFolder(${row.id})">Save rule</button>
+  </div>`;
+}
+
+function typedFolderChanged(rowId) {
+  clearTimeout(typedCheckTimer);
+  typedResolved = null;
+  document.getElementById('typed-folder-save').disabled = true;
+  typedCheckTimer = setTimeout(() => checkTypedFolder(rowId), 250);
+}
+
+async function checkTypedFolder(rowId) {
+  const input = document.getElementById('typed-folder-input');
+  const result = document.getElementById('typed-folder-result');
+  const typed = input.value.trim();
+  if (!typed) { result.textContent = ''; return; }
+  const row = data.find(r => r.id === rowId);
+  const { destDir } = currentFolders();
+  let answer;
+  try {
+    const res = await fetch('/api/publisher-home-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ typed_folder: typed, dest_dir: destDir }),
+    });
+    if (!res.ok) throw new Error(`Server error: ${res.status}`);
+    answer = await res.json();
+  } catch (e) {
+    result.textContent = `Could not check the folder: ${e.message}`;
+    return;
+  }
+  // A newer edit has already replaced this text: its own check decides.
+  if (input.value.trim() !== typed) return;
+  if (answer.folder) {
+    typedResolved = answer.folder;
+    result.textContent = `${row ? row.series : 'This series'} will be filed in: ${answer.folder}`;
+    document.getElementById('typed-folder-save').disabled = false;
+  } else {
+    result.textContent = answer.error || 'No such folder under the library.';
+  }
+}
+
+async function saveTypedFolder(rowId) {
+  const row = data.find(r => r.id === rowId);
+  const typed = document.getElementById('typed-folder-input').value.trim();
+  if (!row || !typed || !typedResolved) return;
+  await postPublisherHome(row, { typed_folder: typed });
 }
 
 async function savePublisherHome(rowId) {
   const row = data.find(r => r.id === rowId);
   if (!row) return;
+  await postPublisherHome(row, {});
+}
+
+async function postPublisherHome(row, extra) {
   const { destDir } = currentFolders();
   let saved;
   try {
     const res = await fetch('/api/save-publisher-home', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ series: row.series, file: basename(row.leftFile), dest_dir: destDir }),
+      body: JSON.stringify({ series: row.series, file: basename(row.leftFile), dest_dir: destDir, ...extra }),
     });
     if (!res.ok) throw new Error(`Server error: ${res.status}`);
     saved = await res.json();
