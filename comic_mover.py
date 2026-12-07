@@ -463,7 +463,9 @@ def execute_moves(operations: List[MoveOperation], dry_run: bool = False) -> boo
             print(f"⏭️  [{op.series_name}] Skipped — destination escapes the library: {op.dest_folder!r}")
             errors.append((op.series_name, f"destination escapes the library: {op.dest_folder!r}"))
             continue
-        if not dry_run:
+        if dest_folder.is_dir():
+            pass  # already there: say nothing, the moves below file into it
+        elif not dry_run:
             dest_folder.mkdir(parents=True, exist_ok=True)
             print(f"📁 Created folder: {dest_folder}")
         else:

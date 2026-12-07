@@ -470,7 +470,7 @@ class TestPublisherHome(Temp):
     def test_the_writer_refuses_text_that_could_forge_rules(self):
         path = self.dest / '.comic_matching_rules.md'
         for series, folder in [('A\n## Accept', 'X'), ('A', 'B\n- C'), ('A => B', 'X'),
-                               ('', 'X'), ('A', ''), ('A', 'a/b')]:
+                               ('', 'X'), ('A', ''), ('A', 'a/../b')]:
             with self.assertRaises(ValueError, msg=(series, folder)):
                 srv.save_publisher_home(path, series, folder)
 

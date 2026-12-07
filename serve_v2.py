@@ -101,6 +101,26 @@ def clean_rule_folder(folder: str) -> str:
     return folder
 
 
+def clean_rule_target(target: str) -> str:
+    """A publisher-home target: a top-level folder, or a path under the library.
+
+    'Fantagraphics (Europe)' and 'Matt Kindt/Mind MGMT' are both allowed. The
+    path must be relative, must not climb out with '..', and must not hold empty
+    or dot segments. The same file-format checks as clean_rule_folder() apply.
+    """
+    target = (target or "").strip().strip("/").strip()
+    if not target:
+        raise ValueError("no folder given")
+    if any(ord(c) < 32 for c in target):
+        raise ValueError("a folder name cannot contain control characters")
+    if "\\" in target:
+        raise ValueError("use '/' between folders, not '\\'")
+    parts = [p.strip() for p in target.split("/")]
+    if any(p in ("", ".", "..") for p in parts):
+        raise ValueError("a path may not contain empty, '.' or '..' parts")
+    return "/".join(parts)
+
+
 def _one_blank_after(lines, i) -> None:
     """Leave exactly one blank line after lines[i] when something follows it.
 
@@ -252,7 +272,7 @@ def save_publisher_home(rules_path: Path, series: str, folder: str) -> str:
         raise ValueError("no series given")
     if any(ord(c) < 32 for c in series) or "=>" in series:
         raise ValueError("a series name cannot contain control characters or '=>'")
-    folder = clean_rule_folder(folder)
+    folder = clean_rule_target(folder)
 
     text = rules_path.read_text(encoding="utf-8") if rules_path.exists() else RULES_TEMPLATE
     lines = text.splitlines()

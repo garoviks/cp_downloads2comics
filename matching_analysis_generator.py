@@ -776,6 +776,20 @@ def find_publisher_home_match(src_series: str, dest_map: Dict) -> Optional[Tuple
     if not entry:
         return None
     series, folder = entry
+    target = folder.strip().strip("/")
+    if "/" in target:
+        # A nested target such as 'Matt Kindt/Mind MGMT': the folder sits inside a
+        # container, so no series key names it. It must exist in the library and
+        # stay inside it, or the line is ignored like any other typo.
+        path = (DEST_DIR / target)
+        root = DEST_DIR.resolve()
+        if path.is_dir() and path.resolve().is_relative_to(root) and path.resolve() != root:
+            return (path.name, {"folders": [target], "files_in_folders": [], "loose_files": []})
+        note = (str(DEST_DIR), series, folder)
+        if note not in _PUBLISHER_HOME_REPORTED:
+            _PUBLISHER_HOME_REPORTED.add(note)
+            print(f"   ⚠️  Publisher home: no folder '{folder}' for '{series}' — line ignored")
+        return None
     want = folder.strip().lower()
     for dest_series, dest_data in dest_map.items():
         if any(f.strip().lower() == want for f in dest_data.get("folders") or []):
