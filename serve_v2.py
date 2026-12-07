@@ -264,6 +264,26 @@ def _refresh_rule_counts(lines):
         lines[i] = f"## {lines[i][3:].split('(')[0].strip()} ({count})"
 
 
+def typed_publisher_home_target(dest_dir, typed: str) -> str:
+    """The rule target for a folder the user typed, if it is a folder in this library.
+
+    Accepts 'Matt Kindt/Mind MGMT' or the full path '/mnt/extramedia/Comics/Matt Kindt/Mind MGMT/'
+    (the root of THIS library is stripped first). Raises ValueError when the text is
+    not a valid path or no such folder exists under dest_dir, so a rule for a
+    missing folder is never saved.
+    """
+    text = (typed or "").strip()
+    prefix = str(dest_dir).rstrip("/") + "/"
+    if text.startswith(prefix):
+        text = text[len(prefix):]
+    target = clean_rule_target(text)
+    root = Path(dest_dir).resolve()
+    path = (root / target).resolve()
+    if path == root or not path.is_dir() or not path.is_relative_to(root):
+        raise ValueError(f"no folder '{target}' under the library")
+    return target
+
+
 def save_publisher_home(rules_path: Path, series: str, folder: str) -> str:
     """Record 'this series lives in its publisher folder' as '- series => folder'.
 
@@ -340,6 +360,10 @@ class ComicOrganizerV2Handler(SimpleHTTPRequestHandler):
 
         if path == "/api/scan":
             self.handle_scan()
+            return
+
+        if path == "/api/publisher-home-check":
+            self.handle_publisher_home_check()
             return
 
         if path == "/api/dry-run":
@@ -624,6 +648,22 @@ class ComicOrganizerV2Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    def handle_publisher_home_check(self):
+        """Answer what a typed folder would save as, before Save. Writes nothing."""
+        body = self.read_post_json()
+        _src, dest_dir = self.folder_pair(body)
+        try:
+            answer = {"folder": typed_publisher_home_target(dest_dir, body.get("typed_folder", "")),
+                      "error": None}
+        except ValueError as e:
+            answer = {"folder": None, "error": str(e)}
+        payload = json.dumps(answer).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
     def handle_save_publisher_home(self):
         """Record 'this series lives in its publisher folder' for the CURRENT library.
 
@@ -634,7 +674,12 @@ class ComicOrganizerV2Handler(SimpleHTTPRequestHandler):
         body = self.read_post_json()
         _src, dest_dir = self.folder_pair(body)
         try:
-            folder = publisher_home_folder(dest_dir, body.get("file", ""))
+            typed = (body.get("typed_folder") or "").strip()
+            if typed:
+                # The user named the folder (a path under the library). It must exist.
+                folder = typed_publisher_home_target(dest_dir, typed)
+            else:
+                folder = publisher_home_folder(dest_dir, body.get("file", ""))
             if not folder:
                 raise ValueError("no publisher folder found for that file")
             message = save_publisher_home(

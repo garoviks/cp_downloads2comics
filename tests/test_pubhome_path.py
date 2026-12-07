@@ -83,6 +83,70 @@ class SaveTarget(unittest.TestCase):
             srv.clean_rule_folder('Matt Kindt/Mind MGMT')
 
 
+class TypedFolderEndpoints(unittest.TestCase):
+    """The dialog's typed folder: a check before Save, and Save refuses a missing folder."""
+
+    def setUp(self):
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        self.urlreq = urllib.request
+        self.tmp = Path(tempfile.mkdtemp(prefix='typed_folder_'))
+        (self.tmp / 'Matt Kindt' / 'Mind MGMT').mkdir(parents=True)
+        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), srv.ComicOrganizerV2Handler)
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def post(self, path, body):
+        import json
+        req = self.urlreq.Request(
+            f'http://127.0.0.1:{self.httpd.server_address[1]}{path}',
+            json.dumps({'dest_dir': str(self.tmp), **body}).encode(),
+            {'Content-Type': 'application/json'})
+        try:
+            with self.urlreq.urlopen(req, timeout=10) as r:
+                return r.status, json.load(r)
+        except self.urlreq.HTTPError as e:
+            return e.code, None
+
+    def test_check_names_a_relative_folder(self):
+        status, ans = self.post('/api/publisher-home-check', {'typed_folder': 'Matt Kindt/Mind MGMT'})
+        self.assertEqual((status, ans), (200, {'folder': 'Matt Kindt/Mind MGMT', 'error': None}))
+
+    def test_check_accepts_the_full_path_of_this_library(self):
+        full = str(self.tmp) + '/Matt Kindt/Mind MGMT/'
+        status, ans = self.post('/api/publisher-home-check', {'typed_folder': full})
+        self.assertEqual(ans['folder'], 'Matt Kindt/Mind MGMT')
+
+    def test_check_refuses_a_missing_folder(self):
+        status, ans = self.post('/api/publisher-home-check', {'typed_folder': 'Matt Kindt/No Such'})
+        self.assertEqual(status, 200)
+        self.assertIsNone(ans['folder'])
+        self.assertIn('no folder', ans['error'])
+
+    def test_check_writes_nothing(self):
+        self.post('/api/publisher-home-check', {'typed_folder': 'Matt Kindt/Mind MGMT'})
+        self.assertFalse((self.tmp / '.comic_matching_rules.md').exists())
+
+    def test_save_with_a_typed_folder_writes_that_path(self):
+        status, ans = self.post('/api/save-publisher-home', {
+            'series': 'Mind MGMT', 'file': 'Mind MGMT 001 (2014).cbz', 'typed_folder': 'Matt Kindt/Mind MGMT'})
+        self.assertEqual(status, 200)
+        text = (self.tmp / '.comic_matching_rules.md').read_text(encoding='utf-8')
+        self.assertIn('- Mind MGMT => Matt Kindt/Mind MGMT', text)
+
+    def test_save_refuses_a_missing_typed_folder_and_writes_nothing(self):
+        status, _ = self.post('/api/save-publisher-home', {
+            'series': 'Mind MGMT', 'file': 'x', 'typed_folder': 'Matt Kindt/No Such'})
+        self.assertEqual(status, 400)
+        self.assertFalse((self.tmp / '.comic_matching_rules.md').exists())
+
+
 class FullPathOverride(unittest.TestCase):
     """The mover reads a typed full path as the library, not as a folder under it."""
 
