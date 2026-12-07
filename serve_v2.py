@@ -108,7 +108,13 @@ def clean_rule_target(target: str) -> str:
     path must be relative, must not climb out with '..', and must not hold empty
     or dot segments. The same file-format checks as clean_rule_folder() apply.
     """
-    target = (target or "").strip().strip("/").strip()
+    target = (target or "").strip()
+    # A full path typed in the dialog ('/mnt/extramedia/Comics/Matt Kindt/Mind MGMT/')
+    # is saved as the part under the library, the same as resolve_under_dest() reads it.
+    prefix = str(DEST_DIR).rstrip("/") + "/"
+    if target.startswith(prefix):
+        target = target[len(prefix):]
+    target = target.strip("/").strip()
     if not target:
         raise ValueError("no folder given")
     if any(ord(c) < 32 for c in target):

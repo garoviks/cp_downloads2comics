@@ -182,8 +182,18 @@ def resolve_under_dest(dest_folder_name: str) -> Optional[Path]:
     """
     if not dest_folder_name:
         return None
+    name = dest_folder_name
+    # A full path typed as the destination ('/mnt/extramedia/Comics/Matt Kindt/x/')
+    # names the library itself: take the part after the root, so it does not nest
+    # under the root a second time. Only the root itself, followed by '/', counts,
+    # so '/mnt/extramedia/ComicsOld/x' is not taken for part of the library.
+    for root_text in (str(DEST_DIR), os.path.realpath(DEST_DIR)):
+        prefix = root_text.rstrip('/') + '/'
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+            break
     try:
-        real = Path(os.path.realpath(DEST_DIR / dest_folder_name.strip('/')))
+        real = Path(os.path.realpath(DEST_DIR / name.strip('/')))
         root = Path(os.path.realpath(DEST_DIR))
     except OSError:
         return None

@@ -784,7 +784,9 @@ def find_publisher_home_match(src_series: str, dest_map: Dict) -> Optional[Tuple
         path = (DEST_DIR / target)
         root = DEST_DIR.resolve()
         if path.is_dir() and path.resolve().is_relative_to(root) and path.resolve() != root:
-            return (path.name, {"folders": [target], "files_in_folders": [], "loose_files": []})
+            comics = [p.name for p in path.rglob("*")
+                      if p.is_file() and p.suffix.lower() in duplicates.COMIC_EXTS]
+            return (path.name, {"folders": [target], "files_in_folders": comics, "loose_files": []})
         note = (str(DEST_DIR), series, folder)
         if note not in _PUBLISHER_HOME_REPORTED:
             _PUBLISHER_HOME_REPORTED.add(note)
