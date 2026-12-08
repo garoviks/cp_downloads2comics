@@ -397,13 +397,17 @@ class TestTheMoverRefusesToExecuteUndecided(unittest.TestCase):
         p.write_text(json.dumps(mapping))
         return str(p)
 
-    def test_execute_stops_rather_than_warns(self):
+    def test_execute_skips_an_undecided_duplicate_and_says_so(self):
+        # Undecided is skipped, not refused: the file stays in the source folder,
+        # the library copy is untouched, and the log names it.
         out = _run(['--execute', '--no-confirm', '--src', self.src, '--dest', self.dest],
                    self.tmp)
-        self.assertNotEqual(out.returncode, 0)
-        self.assertIn('Refusing to execute', out.stdout + out.stderr)
+        self.assertEqual(out.returncode, 0)
+        self.assertNotIn('Refusing to execute', out.stdout + out.stderr)
+        self.assertIn('skipped (left in the source folder)', out.stdout + out.stderr)
         self.assertTrue((Path(self.src) / 'Saga 01.cbr').exists(),
-                        'refusing must mean nothing moved')
+                        'a skipped duplicate stays in the source folder')
+        self.assertEqual((Path(self.dest) / 'Saga' / 'Saga 01.cbz').read_text(), 'already here')
 
     def test_a_dry_run_still_shows_what_is_being_asked(self):
         out = _run(['--dry-run', '--src', self.src, '--dest', self.dest], self.tmp)

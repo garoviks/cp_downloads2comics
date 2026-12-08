@@ -1777,9 +1777,9 @@ function showDuplicatesOnly() {
   renderAll();
 }
 
-// Undecided is the safe state: the mover refuses to execute while anything here
-// is unanswered, so neither button is preselected and clicking the active one
-// again puts the question back.
+// Undecided is the safe state: the mover skips an unanswered file (it stays in
+// the source folder) and moves the rest, so neither button is preselected and
+// clicking the active one again puts the question back.
 const DUP_CHOICES = [
   { decision: 'skip', label: 'Skip — already have it',
     hint: 'Leave this file in the source folder' },

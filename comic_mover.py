@@ -728,15 +728,15 @@ Examples:
     # go by; refusing is the only thing that actually stops a second copy landing
     # in the folder. A dry run reports and continues — that is where you go to
     # see what you have to decide about.
+    # Undecided files are skipped, not refused: the rest of the batch still moves.
+    # A skipped file stays in the source folder, so nothing is lost or overwritten.
     pending = undecided_duplicates(rows)
     if pending:
-        print(f"\n⚠️  {len(pending)} file(s) already in the destination folder, undecided:")
+        print(f"\n⏭️  {len(pending)} file(s) already in the destination folder, no decision — skipped (left in the source folder):")
         for f in pending:
             print(f"   • {f}")
-        if args.execute:
-            print("\n❌ Refusing to execute. Choose skip or file-anyway for each, then retry.\n")
-            sys.exit(1)
-        print("   (dry run — deciding is only required to execute)\n")
+            DUPLICATE_DECISIONS[f] = 'skip'
+        print()
 
     print("📐 Planning moves...")
     operations = plan_moves(rows)
