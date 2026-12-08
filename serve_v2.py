@@ -20,7 +20,8 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 CSV_FILE = Path("/home/nesha/Downloads/comics_download/matching_analysis_consolidated.csv")
-HTML_FILE = Path("/home/nesha/scripts/cp_downloads2comics/comic_organizer_v2.html")
+# This checkout's page, not a fixed path: a server started from a worktree must serve its own page.
+HTML_FILE = Path(__file__).resolve().parent / "comic_organizer_v2.html"
 PORT = 8123
 
 SRC_DIR = Path("/home/nesha/Downloads/comics_download/")

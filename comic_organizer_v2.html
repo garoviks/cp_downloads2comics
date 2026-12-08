@@ -2040,6 +2040,7 @@ function openDetails(id) {
   actions.innerHTML = typedFolderHtml(row) + '<div id="publisher-home-slot"></div>';
   actions.dataset.row = String(row.id);
   typedResolved = null;
+  if (document.getElementById('typed-folder-input').value) checkTypedFolder(row.id);
   fillPublisherHomeButton(row);
   openModal('modal-details');
 }
@@ -2090,10 +2091,12 @@ let typedCheckTimer = null;
 let typedResolved = null;
 
 function typedFolderHtml(row) {
+  // Pre-filled with the folder this row shows now, so Save starts from it.
+  const shown = String(effectiveFolder(row) || '').replace(/^\/+|\/+$/g, '');
   return `<div class="typed-folder">
     <label for="typed-folder-input">Or type a folder under the library, e.g. <code>Matt Kindt/Mind MGMT</code></label>
     <input id="typed-folder-input" type="text" autocomplete="off" spellcheck="false"
-      style="width:100%" oninput="typedFolderChanged(${row.id})">
+      style="width:100%" value="${esc(shown)}" oninput="typedFolderChanged(${row.id})">
     <div id="typed-folder-result" aria-live="polite"></div>
     <button id="typed-folder-save" class="btn btn-sm btn-outline" disabled
       onclick="saveTypedFolder(${row.id})">Save rule</button>

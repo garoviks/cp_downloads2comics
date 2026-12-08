@@ -55,5 +55,17 @@ console.log(JSON.stringify([
         self.assertIn('typed · will remember', got[2])
 
 
+class ServesItsOwnPage(unittest.TestCase):
+    """A server started from a checkout must serve that checkout's page and log folder."""
+
+    def test_the_page_and_log_folder_are_this_checkout(self):
+        import pathlib
+        import comic_mover
+        import serve_v2
+        here = pathlib.Path(__file__).resolve().parent.parent
+        self.assertEqual(serve_v2.HTML_FILE.resolve(), (here / 'comic_organizer_v2.html').resolve())
+        self.assertEqual(comic_mover.LOG_DIR.resolve(), (here / '.logs').resolve())
+
+
 if __name__ == '__main__':
     unittest.main()
