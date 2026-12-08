@@ -457,7 +457,7 @@ class ComicOrganizerV2Handler(SimpleHTTPRequestHandler):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                cwd="/home/nesha/scripts/cp_downloads2comics/",
+                cwd=str(Path(__file__).resolve().parent),
             )
 
             for line in process.stdout:
@@ -541,7 +541,7 @@ class ComicOrganizerV2Handler(SimpleHTTPRequestHandler):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                cwd="/home/nesha/scripts/cp_downloads2comics/",
+                cwd=str(Path(__file__).resolve().parent),
             )
 
             for line in process.stdout:
@@ -585,7 +585,7 @@ class ComicOrganizerV2Handler(SimpleHTTPRequestHandler):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
-                cwd="/home/nesha/scripts/cp_downloads2comics/",
+                cwd=str(Path(__file__).resolve().parent),
             )
 
             for line in process.stdout:

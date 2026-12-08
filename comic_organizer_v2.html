@@ -1403,7 +1403,7 @@ function renderFolders(rows) {
       <td>${row.series}</td>
       <td><div class="folder-name">${effectiveFolder(row)}/</div>${duplicateNoteHtml(row)}${twinNoteHtml(row)}${duplicateButtonsHtml(row)}</td>
       <td>${actionLabel}</td>
-      <td><div class="strategy-text" title="${row.strategy}">${row.strategy}</div></td>
+      <td><div class="strategy-text" title="${shownStrategy(row)}">${shownStrategy(row)}</div></td>
       <td><div class="actions-cell">
         <button class="btn btn-sm btn-secondary" onclick="openEditDest(${row.id})">Edit dest.folder</button>
       </div></td>`;
@@ -1452,6 +1452,15 @@ function renderFolders(rows) {
 }
 
 function basename(p) { return p.split('/').pop(); }
+
+// The scan wrote the strategy for the folder it chose. Once you pick another
+// folder, that sentence is wrong, so say the folder is yours.
+function shownStrategy(row) {
+  const base = 'Copy left file to base Comics folder';
+  if (row.destOverride && String(row.strategy || '').startsWith(base))
+    return 'Copy left file to the folder you chose';
+  return row.strategy;
+}
 
 function effectiveFolder(row) {
   return row.destOverride !== null ? row.destOverride : row.folder;
@@ -1852,7 +1861,7 @@ function renderConsolidate(rows) {
       <td class="match-count">${row.matches}</td>
       <td>${hasFolderPill}</td>
       <td>${hasFilesPill}</td>
-      <td><div class="strategy-text" title="${row.strategy}">${row.strategy}</div></td>
+      <td><div class="strategy-text" title="${shownStrategy(row)}">${shownStrategy(row)}</div></td>
       <td><div class="actions-cell">
         <button class="btn btn-sm btn-outline" onclick="openDetails(${row.id})">Details</button>
         <button class="btn btn-sm btn-warning" onclick="openEditSeries(${row.id})">Edit series name</button>
@@ -1878,7 +1887,7 @@ function renderNewfolder(rows) {
       <td><div class="file-name" title="${row.leftFile}">${basename(row.leftFile)}</div>${renameNote}</td>
       <td>${row.series}</td>
       <td><div class="folder-name" title="${effectiveFolder(row)}">${effectiveFolder(row)}</div>${reviewNoteHtml(review)}${decidedNoteHtml(row)}${ruleButtonsHtml(row)}${duplicateNoteHtml(row)}${twinNoteHtml(row)}${duplicateButtonsHtml(row)}</td>
-      <td><div class="strategy-text" title="${row.strategy}">${row.strategy}</div></td>
+      <td><div class="strategy-text" title="${shownStrategy(row)}">${shownStrategy(row)}</div></td>
       <td><div class="actions-cell">
         <button class="btn btn-sm btn-outline" onclick="openDetails(${row.id})">Details</button>
         <button class="btn btn-sm btn-warning" onclick="openEditSeries(${row.id})">Edit series name</button>
@@ -2002,7 +2011,7 @@ function openDetails(id) {
     ['Matches', row.matches],
     ['Has Existing Folder', row.hasFolder],
     ['Has Existing Files', row.hasFiles],
-    ['Consolidation Strategy', row.strategy],
+    ['Consolidation Strategy', shownStrategy(row)],
     ['Move Source', row.moveSource],
     ['Proposed NEW Filename', row.proposedFilename || '(none)'],
     ['Right Loose Files', row.rightLooseFiles || '(none)'],

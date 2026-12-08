@@ -94,5 +94,32 @@ class UndecidedIsSkipped(unittest.TestCase):
         self.assertFalse((self.dest / 'New 001.cbz').exists())
 
 
+@unittest.skipUnless(shutil.which('node'), 'node not installed')
+class StrategyLabelFollowsTheFolder(unittest.TestCase):
+    """Once a folder is chosen, the label must not still say 'base Comics folder'."""
+
+    def label(self, row):
+        import json
+        from test_pubhome_fixes import page_functions, node
+        js = (page_functions('shownStrategy') + r"""
+const r = %s;
+console.log(JSON.stringify(shownStrategy(r)));
+""" % json.dumps(row))
+        return node(js)
+
+    BASE = 'Copy left file to base Comics folder (no matching series found)'
+
+    def test_a_chosen_folder_replaces_the_base_sentence(self):
+        self.assertEqual(self.label({'strategy': self.BASE, 'destOverride': '/Matt Kindt/Mind MGMT/'}),
+                         'Copy left file to the folder you chose')
+
+    def test_no_override_keeps_the_scan_sentence(self):
+        self.assertEqual(self.label({'strategy': self.BASE, 'destOverride': None}), self.BASE)
+
+    def test_other_strategies_are_untouched(self):
+        self.assertEqual(self.label({'strategy': 'Consolidate into existing folder', 'destOverride': '/X/'}),
+                         'Consolidate into existing folder')
+
+
 if __name__ == '__main__':
     unittest.main()
