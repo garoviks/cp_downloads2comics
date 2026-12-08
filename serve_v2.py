@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import os
+import re
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -284,7 +285,19 @@ def typed_publisher_home_target(dest_dir, typed: str) -> str:
     return target
 
 
-def save_publisher_home(rules_path: Path, series: str, folder: str) -> str:
+def remember_state(rules_path: Path, series: str, folder: str):
+    """('new' | 'same' | 'replaces', existing folder or None) for one rule line."""
+    if not rules_path.exists():
+        return "new", None
+    key = (series or "").strip().lower()
+    for ln in rules_path.read_text(encoding="utf-8").splitlines():
+        if ln.startswith("- ") and "=>" in ln and ln[2:].split("=>")[0].strip().lower() == key:
+            had = ln.split("=>", 1)[1].strip()
+            return ("same", had) if had == folder else ("replaces", had)
+    return "new", None
+
+
+def save_publisher_home(rules_path: Path, series: str, folder: str, replace: bool = True) -> str:
     """Record 'this series lives in its publisher folder' as '- series => folder'.
 
     Same file, same in-place rewrite as save_matching_rule(), in its own
@@ -298,11 +311,22 @@ def save_publisher_home(rules_path: Path, series: str, folder: str) -> str:
         raise ValueError("no series given")
     if any(ord(c) < 32 for c in series) or "=>" in series:
         raise ValueError("a series name cannot contain control characters or '=>'")
+    if series.endswith("*") and not re.fullmatch(r".+ - \*", series):
+        raise ValueError("a family rule must look like 'Base - *'")
     folder = clean_rule_target(folder)
 
     text = rules_path.read_text(encoding="utf-8") if rules_path.exists() else RULES_TEMPLATE
     lines = text.splitlines()
     key = series.lower()
+    existing = next((ln for ln in lines if ln.startswith("- ") and "=>" in ln
+                     and ln[2:].split("=>")[0].strip().lower() == key), None)
+    already = False
+    if existing is not None:
+        had = existing.split("=>", 1)[1].strip()
+        if had == folder:
+            already = True      # the same line: rewritten as before, reported as such
+        elif not replace:
+            raise ValueError(f"replaces your rule: {series} => {had}")
     lines = [ln for ln in lines
              if not (ln.startswith("- ") and "=>" in ln
                      and ln[2:].split("=>")[0].strip().lower() == key)]
@@ -327,6 +351,8 @@ def save_publisher_home(rules_path: Path, series: str, folder: str) -> str:
         _one_blank_after(lines, at)
     _refresh_rule_counts(lines)
     _write_rules(rules_path, lines)
+    if already:
+        return f"Publisher home: already remembered: {series} => {folder}"
     return f"Publisher home: {series} => {folder}"
 
 
@@ -362,6 +388,9 @@ class ComicOrganizerV2Handler(SimpleHTTPRequestHandler):
             self.handle_scan()
             return
 
+        if path == "/api/remember-check":
+            self.handle_remember_check()
+            return
         if path == "/api/publisher-home-check":
             self.handle_publisher_home_check()
             return
@@ -563,6 +592,7 @@ class ComicOrganizerV2Handler(SimpleHTTPRequestHandler):
         overrides = body.get("overrides", [])
         selected_ids = body.get("selected_ids", [])
         duplicate_decisions = body.get("duplicate_decisions", {})
+        remember = body.get("remember", [])
         src_dir, dest_dir = self.folder_pair(body)
 
         self.send_response(200)
@@ -577,6 +607,19 @@ class ComicOrganizerV2Handler(SimpleHTTPRequestHandler):
                 overrides_file = self.write_temp_json(overrides)
             if duplicate_decisions:
                 decisions_file = self.write_temp_json(duplicate_decisions)
+            # Ticked 'Remember' rules are written here, on the real run only (a dry
+            # run never reaches this handler). Same writer and folder check as the
+            # Details dialog; a refused line is reported and the moves still run.
+            for item in remember or []:
+                try:
+                    folder = typed_publisher_home_target(dest_dir, item.get("folder", ""))
+                    message = save_publisher_home(
+                        Path(dest_dir) / MATCHING_RULES_FILE, item.get("series", ""),
+                        folder, replace=bool(item.get("replace", False)))
+                    self.wfile.write(f"📌 {message}\n".encode())
+                except ValueError as e:
+                    self.wfile.write(f"⚠️  Not remembered ({item.get('series', '')}): {e}\n".encode())
+                self.wfile.flush()
             cmd = mover_cmd("execute", src_dir, dest_dir, overrides_file, selected_ids,
                             decisions_file)
 
@@ -657,6 +700,24 @@ class ComicOrganizerV2Handler(SimpleHTTPRequestHandler):
                       "error": None}
         except ValueError as e:
             answer = {"folder": None, "error": str(e)}
+        payload = json.dumps(answer).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def handle_remember_check(self):
+        """Say what a Remember tick would do: 'new', 'same' or 'replaces'. Writes nothing."""
+        body = self.read_post_json()
+        _src, dest_dir = self.folder_pair(body)
+        series = (body.get("series") or "").strip()
+        try:
+            folder = typed_publisher_home_target(dest_dir, body.get("folder", ""))
+            state, existing = remember_state(Path(dest_dir) / MATCHING_RULES_FILE, series, folder)
+            answer = {"state": state, "existing": existing, "folder": folder, "error": None}
+        except ValueError as e:
+            answer = {"state": None, "existing": None, "folder": None, "error": str(e)}
         payload = json.dumps(answer).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "application/json")

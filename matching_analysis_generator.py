@@ -715,6 +715,34 @@ def load_matching_rules() -> Dict[str, str]:
     return _RULES_CACHE[root]
 
 
+def _family_prefix(rule_series: str) -> str:
+    """'Mind MGMT - *' -> 'mind mgmt - '. Raw text, lowercased, spaces collapsed.
+
+    Not normalize_name(): that drops the ' - ' separator and volume numbers, so
+    'Mind MGMT - Omnibus' would collapse to the bare name 'mind mgmt'.
+    """
+    base = " ".join(rule_series.rstrip("*").split())
+    base = base.rstrip(" -").strip()
+    return base.casefold() + " - "
+
+
+def _family_entry(src_series: str):
+    """The family rule whose prefix the series starts with; longest prefix wins.
+
+    A series must have text after the prefix, so the bare base name never matches.
+    """
+    raw = " ".join(src_series.split()).casefold()
+    best = None
+    for key, entry in load_publisher_home().items():
+        if not key.startswith("family:"):
+            continue
+        prefix = key[len("family:"):]
+        if raw.startswith(prefix) and len(raw) > len(prefix):
+            if best is None or len(prefix) > len(best[0]):
+                best = (prefix, entry)
+    return best[1] if best else None
+
+
 def load_publisher_home() -> Dict[str, Tuple[str, str]]:
     """Read the '## Publisher home' section of `.comic_matching_rules.md`.
 
@@ -745,7 +773,12 @@ def load_publisher_home() -> Dict[str, Tuple[str, str]]:
                     series, _, folder = line[2:].partition('=>')
                     series, folder = series.strip(), folder.strip()
                     if series and folder:
-                        listed[normalize_name(series)] = (series, folder)
+                        if series.endswith('*'):
+                            # A family rule 'Mind MGMT - *': every series that starts
+                            # with 'mind mgmt - ' (raw text, see _family_prefix).
+                            listed['family:' + _family_prefix(series)] = (series, folder)
+                        else:
+                            listed[normalize_name(series)] = (series, folder)
         _PUBLISHER_HOME_CACHE[root] = listed
     return _PUBLISHER_HOME_CACHE[root]
 
@@ -773,6 +806,8 @@ def find_publisher_home_match(src_series: str, dest_map: Dict) -> Optional[Tuple
     scan log so the typo can be found.
     """
     entry = load_publisher_home().get(normalize_name(src_series))
+    if not entry:
+        entry = _family_entry(src_series)
     if not entry:
         return None
     series, folder = entry

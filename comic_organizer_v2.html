@@ -816,9 +816,23 @@
 
     <!-- Text input tab -->
     <div id="dest-text" style="display:none;">
-      <input class="dest-input" type="text" id="dest-input" placeholder="Enter folder path or name (e.g., My Series or /path/to/folder)">
+      <input class="dest-input" type="text" id="dest-input" placeholder="Enter folder path or name (e.g., My Series or /path/to/folder)" oninput="updateRememberLine()">
     </div>
 
+    <div id="dest-hint" style="font-size:0.78rem;color:#b0b0c0;margin-top:10px;line-height:1.4;">
+      Type a folder under the library, relative to it, for example <code>Matt Kindt/Mind MGMT</code>.
+      So for <code>Mind MGMT - Bootleg</code> type <code>Matt Kindt/Mind MGMT</code>, then tick Remember
+      to file every "Mind MGMT - …" series there next time.
+    </div>
+    <div id="dest-remember" style="display:none;margin-top:10px;padding:8px;background:#1a1a28;border-radius:4px;font-size:0.85rem;">
+      <label><input type="checkbox" id="dest-remember-box"> Remember this folder</label>
+      <div id="dest-remember-scope" style="display:none;margin:6px 0 0 22px;">
+        <label><input type="radio" name="dest-remember-scope" value="family" checked onchange="updateRememberLine()"> all series starting "<span id="dest-remember-base"></span> - "</label><br>
+        <label><input type="radio" name="dest-remember-scope" value="exact" onchange="updateRememberLine()"> this series only</label>
+      </div>
+      <div id="dest-remember-line" style="font-family:monospace;color:#a8dadc;margin:6px 0 0 22px;word-break:break-all;"></div>
+      <div id="dest-remember-note" style="color:#f4a4a4;margin:4px 0 0 22px;"></div>
+    </div>
     <div style="font-size:0.75rem;color:#b0b0c0;margin-top:8px;">
       Override the destination folder for this file only.
     </div>
@@ -1163,6 +1177,7 @@ function handleDestFolderSelect(event) {
   const folderName = relativePath.split('/')[0];
   document.getElementById('dest-folder-display').textContent = folderName;
   document.getElementById('dest-input').value = folderName;
+  updateRememberLine();
 }
 
 // ── Main Action Functions ──
@@ -1318,16 +1333,18 @@ async function consolidate() {
     const duplicateDecisions = buildDuplicateDecisions();
     const skipping = Object.values(duplicateDecisions).filter(d => d === 'skip').length;
     if (skipping) addLog(`⏭️  Leaving ${skipping} file(s) in the source folder — already in the library`);
+    const remember = data.filter(r => r.remember).map(r => r.remember);
     const response = await fetch('/api/consolidate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ overrides, selected_ids: selectedIds,
-                             duplicate_decisions: duplicateDecisions,
+                             duplicate_decisions: duplicateDecisions, remember,
                              src_dir: currentFolders().srcDir,
                              dest_dir: currentFolders().destDir }),
     });
 
     if (!response.ok) throw new Error(`Server error: ${response.status}`);
+    data.forEach(r => { r.remember = null; });   // written by the server now
 
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -1857,7 +1874,7 @@ function renderConsolidate(rows) {
       <td><input type="checkbox" class="row-chk" data-id="${row.id}" onchange="updateSelected()"></td>
       <td><div class="file-name" title="${row.leftFile}">${basename(row.leftFile)}</div>${renameNote}</td>
       <td>${row.series}</td>
-      <td><div class="folder-name" title="${effectiveFolder(row)}">${effectiveFolder(row)}</div>${reviewNoteHtml(review)}${decidedNoteHtml(row)}${ruleButtonsHtml(row)}${duplicateNoteHtml(row)}${twinNoteHtml(row)}${duplicateButtonsHtml(row)}</td>
+      <td><div class="folder-name" title="${effectiveFolder(row)}">${effectiveFolder(row)}</div>${destSourceHtml(row)}${reviewNoteHtml(review)}${decidedNoteHtml(row)}${ruleButtonsHtml(row)}${duplicateNoteHtml(row)}${twinNoteHtml(row)}${duplicateButtonsHtml(row)}</td>
       <td class="match-count">${row.matches}</td>
       <td>${hasFolderPill}</td>
       <td>${hasFilesPill}</td>
@@ -1886,7 +1903,7 @@ function renderNewfolder(rows) {
       <td><input type="checkbox" class="row-chk" data-id="${row.id}" onchange="updateSelected()"></td>
       <td><div class="file-name" title="${row.leftFile}">${basename(row.leftFile)}</div>${renameNote}</td>
       <td>${row.series}</td>
-      <td><div class="folder-name" title="${effectiveFolder(row)}">${effectiveFolder(row)}</div>${reviewNoteHtml(review)}${decidedNoteHtml(row)}${ruleButtonsHtml(row)}${duplicateNoteHtml(row)}${twinNoteHtml(row)}${duplicateButtonsHtml(row)}</td>
+      <td><div class="folder-name" title="${effectiveFolder(row)}">${effectiveFolder(row)}</div>${destSourceHtml(row)}${reviewNoteHtml(review)}${decidedNoteHtml(row)}${ruleButtonsHtml(row)}${duplicateNoteHtml(row)}${twinNoteHtml(row)}${duplicateButtonsHtml(row)}</td>
       <td><div class="strategy-text" title="${shownStrategy(row)}">${shownStrategy(row)}</div></td>
       <td><div class="actions-cell">
         <button class="btn btn-sm btn-outline" onclick="openDetails(${row.id})">Details</button>
@@ -2176,6 +2193,9 @@ function openEditDest(id) {
   document.getElementById('dest-file-label').textContent = row.leftFile;
   document.getElementById('dest-series-label').textContent = row.seriesOverride || row.series;
   document.getElementById('dest-input').value = effectiveFolder(row);
+  rememberState = null;
+  document.getElementById('dest-remember').style.display = 'none';
+  updateRememberLine();
   document.getElementById('dest-folder-display').textContent = 'none';
   document.getElementById('dest-folder-input').value = '';
 
@@ -2193,6 +2213,84 @@ function openEditDest(id) {
   openModal('modal-dest');
 }
 
+// ── Remember a typed folder as a rule ─────────────────────────────────────────
+// The rule is written by the server on the real Consolidate click (serve_v2.py
+// handle_consolidate). Here we only show the exact line and ask the server what
+// it would do: new, already there, or replacing a different rule.
+let rememberTimer = null;
+let rememberState = null;   // 'new' | 'same' | 'replaces' | null
+
+function rememberBase(series) {
+  const i = String(series || '').indexOf(' - ');
+  return i > 0 ? series.slice(0, i).trim() : null;
+}
+
+function rememberSeriesKey() {
+  const row = data.find(r => r.id === _editId);
+  if (!row) return null;
+  const series = row.seriesOverride || row.series;
+  const base = rememberBase(series);
+  const family = document.querySelector('input[name="dest-remember-scope"][value="family"]');
+  return base && family && family.checked ? base + ' - *' : series;
+}
+
+function updateRememberLine() {
+  const val = document.getElementById('dest-input').value.trim();
+  const box = document.getElementById('dest-remember');
+  const row = data.find(r => r.id === _editId);
+  if (!row || !val) { box.style.display = 'none'; rememberState = null; return; }
+  box.style.display = 'block';
+  const series = row.seriesOverride || row.series;
+  const base = rememberBase(series);
+  document.getElementById('dest-remember-scope').style.display = base ? 'block' : 'none';
+  document.getElementById('dest-remember-base').textContent = base || '';
+  const key = rememberSeriesKey();
+  document.getElementById('dest-remember-line').textContent = `- ${key} => ${val}`;
+  clearTimeout(rememberTimer);
+  rememberTimer = setTimeout(() => checkRemember(key, val), 250);
+}
+
+async function checkRemember(key, val) {
+  const { destDir } = currentFolders();
+  const note = document.getElementById('dest-remember-note');
+  const tick = document.getElementById('dest-remember-box');
+  let answer;
+  try {
+    const res = await fetch('/api/remember-check', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ series: key, folder: val, dest_dir: destDir }),
+    });
+    if (!res.ok) throw new Error(`Server error: ${res.status}`);
+    answer = await res.json();
+  } catch (e) {
+    rememberState = null; tick.checked = false;
+    note.textContent = `Could not check: ${e.message}`;
+    return;
+  }
+  // A newer edit has replaced these values: its own check decides.
+  if (rememberSeriesKey() !== key || document.getElementById('dest-input').value.trim() !== val) return;
+  if (answer.error) {
+    rememberState = null; tick.checked = false; note.textContent = answer.error;
+    return;
+  }
+  rememberState = answer.state;
+  if (answer.state === 'new') {
+    tick.checked = true; note.textContent = '';
+  } else if (answer.state === 'same') {
+    tick.checked = false; note.textContent = 'Already remembered. Nothing to write.';
+  } else {
+    tick.checked = false;
+    note.textContent = `Replaces your rule: ${key} => ${answer.existing}. Tick to replace it.`;
+  }
+}
+
+// The Destination cell says where a typed folder comes from.
+function destSourceHtml(row) {
+  if (!row.destOverride) return '';
+  return `<div class="dest-source" style="font-size:0.75rem;color:#b0b0c0;">typed${row.remember ? ' · will remember' : ''}</div>`;
+}
+
 function saveDestination() {
   const val = document.getElementById('dest-input').value.trim();
   const selectedIds = getSelectedIds();
@@ -2207,6 +2305,14 @@ function saveDestination() {
     const r = data.find(row => row.id === tid);
     if (r) r.destOverride = val || null;
   });
+  // The Remember tick applies to the row you edited. It is written only when
+  // Consolidate really runs, so a dry run leaves the rules file alone.
+  if (editedRow) {
+    const ticked = document.getElementById('dest-remember-box').checked;
+    editedRow.remember = (val && ticked && rememberState && rememberState !== 'same')
+      ? { series: rememberSeriesKey(), folder: val, replace: rememberState === 'replaces' }
+      : null;
+  }
 
   closeModal('modal-dest');
   renderAll();
